@@ -1,11 +1,27 @@
+import os
+
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from app.main import create_app
 
 
-@pytest.fixture
-def client(tmp_path):
-    with TestClient(create_app(tmp_path / 'test.db')) as client:
+KEY = 'test-only-key'
+
+
+@pytest.fixture(params=['sqlite', 'postgresql'])
+def client(request, tmp_path):
+    """Run each test on SQLite, and on PostgreSQL when a test server is set."""
+    if request.param == 'sqlite':
+        app = create_app(tmp_path / 'test.db')
+    else:
+        url = os.getenv('TEST_DATABASE_URL')
+        if not url:
+            pytest.skip('TEST_DATABASE_URL is not set')
+        with psycopg.connect(url) as connection:
+            connection.execute('DROP TABLE IF EXISTS applications')
+        app = create_app(database_url=url, api_key=KEY)
+    with TestClient(app, headers={'X-API-Key': KEY}) as client:
         yield client
 
 
@@ -155,3 +171,24 @@ def test_openapi_creation_example_can_be_submitted(client):
     response = client.post('/applications', json=example)
     assert response.status_code == 201
     assert response.json() == schemas['Application']['examples'][0]
+
+
+def test_records_require_the_configured_key(tmp_path):
+    with TestClient(create_app(tmp_path / 'private.db', api_key=KEY)) as client:
+        for headers in [{}, {'X-API-Key': 'wrong'}, {'X-API-Key': 'é'.encode()}]:
+            assert client.get('/applications', headers=headers).status_code == 401
+            assert client.get('/applications/1', headers=headers).status_code == 401
+            assert client.get('/reports/status-counts', headers=headers).status_code == 401
+            assert client.post('/applications', json=record(), headers=headers).status_code == 401
+            assert client.patch('/applications/1/status', json={'status': 'offer'},
+                                headers=headers).status_code == 401
+        assert client.get('/health').status_code == 200
+        assert client.get('/applications', headers={'X-API-Key': KEY}).json() == []
+
+
+def test_hosted_database_refuses_to_start_without_a_key(monkeypatch):
+    monkeypatch.setenv('DATABASE_URL', 'postgresql://unused.invalid/none')
+    monkeypatch.delenv('API_KEY', raising=False)
+    with pytest.raises(RuntimeError, match='API_KEY'):
+        with TestClient(create_app()):
+            pass

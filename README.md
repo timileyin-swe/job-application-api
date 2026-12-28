@@ -1,6 +1,6 @@
 # Job Application API
 
-A small, local FastAPI learning project for recording internship applications.
+A small FastAPI learning project for recording internship applications.
 Python 3.12 is the development baseline. It follows the Python Expense Tracker:
 SQLite and validation remain familiar while HTTP requests replace CLI commands.
 
@@ -51,10 +51,32 @@ To try the report in `/docs`, create an application, copy its returned ID, and u
 Tests use disposable databases and cover creation, listing, filters, status
 updates, invalid requests, persistence, SQL-looking text, and API documentation.
 
+The same API tests also run on PostgreSQL when `TEST_DATABASE_URL` is set, as it is
+in GitHub Actions. Point it only at a throwaway database: the tests drop the
+`applications` table.
+
+## Host it
+
+| Setting | Purpose |
+| --- | --- |
+| `DATABASE_URL` | PostgreSQL connection URL. Without it the API uses SQLite. |
+| `API_KEY` | Long random secret that callers send in the `X-API-Key` header. |
+
+Create a key with `python -c "import secrets; print(secrets.token_urlsafe(32))"` and
+store both values in the host's secret settings, never in Git. Start the service with:
+
+```sh
+python -m uvicorn app.main:app --host 0.0.0.0 --port $PORT
+```
+
+The API will not start with `DATABASE_URL` set and `API_KEY` missing. With a key set,
+every route that reads or changes applications returns 401 without it; `/health` and
+`/docs` stay open. In `/docs`, choose **Authorize** and paste the key.
+
 ## Understand the files
 
 - `app/__init__.py`: marks the application package.
-- `app/main.py`: request models, routes, and small SQLite persistence functions.
+- `app/main.py`: request models, API key check, routes, and small persistence functions.
 - `tests/test_api.py`: sends HTTP-like requests through FastAPI's test client.
 - `requirements.txt`: exact versions from the tested environment.
 - `.gitignore`: excludes personal records and generated environment files.
@@ -75,10 +97,10 @@ merely importing the module does not create a database file.
 
 ## Deliberate limits
 
-Single-user local demo: no authentication, public hosting, PostgreSQL, deletion,
+Single-user demo: one shared API key instead of user accounts, and no deletion,
 pagination, frontend, or status history. Statuses can be changed freely, including
-backwards; no hiring-process transition rules are imposed. Do not expose this
-unauthenticated app publicly or enter real applicant information in demonstrations.
+backwards; no hiring-process transition rules are imposed. Do not host this
+app publicly without `API_KEY`, or enter real applicant information in demonstrations.
 Later work should follow understanding of this version, not add technology for its
 own sake. Development used AI assistance; personal mastery requires the exercises.
 
@@ -115,3 +137,7 @@ returns HTTP 503 with a "Database unavailable" message. This read-only check wor
 Swagger UI at `/docs` includes a valid fictional application example.
 Expand `POST /applications`, choose **Try it out**, and execute the example
 to create a record. Use the returned ID when looking it up or changing its status.
+
+## License
+
+[MIT](LICENSE)
